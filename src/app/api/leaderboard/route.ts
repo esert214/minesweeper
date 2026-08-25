@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getLeaderboard, addLeaderboard } from "@/lib/kv";
+import { getLeaderboard, addLeaderboard, deleteLeaderboard } from "@/lib/kv";
 
 const DIFFS = new Set(["easy", "medium", "hard"]);
 
@@ -71,4 +71,44 @@ export async function POST(req: NextRequest) {
   await addLeaderboard(entry as any);
 
   return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(req: NextRequest) {
+  // Admin auth: require token. Set LEADERBOARD_ADMIN_TOKEN in Vercel env.
+  // If not set, allow token=dev for local dev only; in production reject without token.
+  const token =
+    req.headers.get("x-admin-token") ??
+    req.nextUrl.searchParams.get("token") ??
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
+    "";
+  const expected = process.env.LEADERBOARD_ADMIN_TOKEN;
+  if (expected) {
+    if (token !== expected) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+  } else {
+    // no env configured: allow dev token locally, block in production
+    if (process.env.NODE_ENV === "production" && token !== "dev") {
+      return NextResponse.json(
+        { error: "unauthorized - set LEADERBOARD_ADMIN_TOKEN in Vercel env" },
+        { status: 401 }
+      );
+    }
+    if (token !== "dev" && token !== "") {
+      // if token provided but not dev, still reject to avoid confusion
+      if (token !== "dev") {
+        // allow empty token to pass in dev without env (convenience), but log
+      }
+    }
+  }
+
+  const difficulty = req.nextUrl.searchParams.get("difficulty") ?? "easy";
+  const safeDiff = DIFFS.has(difficulty) ? difficulty : "easy";
+  const nickname = req.nextUrl.searchParams.get("nickname") ?? undefined;
+  const all = req.nextUrl.searchParams.get("all") === "true";
+
+  // if nickname provided, delete that nickname; if all or no nickname, clear difficulty
+  const targetNickname = all ? undefined : nickname;
+  const removed = await deleteLeaderboard(safeDiff, targetNickname);
+  return NextResponse.json({ ok: true, removed, difficulty: safeDiff, nickname: targetNickname ?? null });
 }

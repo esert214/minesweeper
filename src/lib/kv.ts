@@ -51,3 +51,45 @@ export async function addLeaderboard(entry: Entry): Promise<void> {
   arr.sort((a, b) => a.time - b.time);
   mem.set(entry.difficulty, arr.slice(0, 100));
 }
+
+export async function deleteLeaderboard(
+  difficulty: string,
+  nickname?: string
+): Promise<number> {
+  const key = `leaderboard:${difficulty}`;
+  if (hasKvEnv()) {
+    try {
+      if (!nickname) {
+        // clear all for difficulty
+        const count = await vercelKv.zcard(key).catch(() => 0);
+        await vercelKv.del(key);
+        return typeof count === "number" ? count : 0;
+      }
+      // remove specific nickname: fetch all members and filter
+      const members = (await vercelKv.zrange(key, 0, -1).catch(() => [])) as unknown as string[];
+      let removed = 0;
+      for (const m of members) {
+        try {
+          const e = JSON.parse(m) as Entry;
+          if (e.nickname === nickname) {
+            await vercelKv.zrem(key, m);
+            removed++;
+          }
+        } catch {}
+      }
+      return removed;
+    } catch {
+      // fallback to memory below
+    }
+  }
+  const arr = mem.get(difficulty) ?? [];
+  if (!nickname) {
+    const n = arr.length;
+    mem.set(difficulty, []);
+    return n;
+  }
+  const before = arr.length;
+  const filtered = arr.filter((e) => e.nickname !== nickname);
+  mem.set(difficulty, filtered);
+  return before - filtered.length;
+}
